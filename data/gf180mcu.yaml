@@ -1,0 +1,9 @@
+DESIGN_NAME: sha256
+PDK: gf180mcuD
+VERILOG_FILES:
+  - dir::../src/rtl/sha256.v
+  - dir::../src/rtl/sha256_core.v
+  - dir::../src/rtl/sha256_k_constants.v
+  - dir::../src/rtl/sha256_w_mem.v
+CLOCK_PORT: clk
+CLOCK_PERIOD: 100 # ns (10 MHz)
