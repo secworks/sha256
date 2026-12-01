@@ -1,0 +1,43 @@
+name: sim-icarus
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sim-icarus:
+    runs-on: ubuntu-24.04
+    env:
+      REPO : sha256
+      VLNV : secworks:crypto:sha256
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+        with:
+          path: sha256
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          version: '2026-11-29'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip3 install fusesoc==2.4.7 edalize==0.6.8
+      - name: Log tool versions
+        run: |
+          iverilog -V
+          vvp -V
+          python --version
+          fusesoc --version
+          python -c 'from importlib.metadata import version; print("Edalize", version("edalize"))'
+      - run: fusesoc library add "$REPO" "$GITHUB_WORKSPACE/$REPO"
+      - run: fusesoc run --target=tb_sha256 "$VLNV"
