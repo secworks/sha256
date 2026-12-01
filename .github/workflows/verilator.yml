@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       REPO : sha256
-      VLNV : secworks:crypto:sha256:0
+      VLNV : secworks:crypto:sha256
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
