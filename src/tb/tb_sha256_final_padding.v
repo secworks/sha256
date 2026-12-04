@@ -576,6 +576,125 @@ module tb_sha256_final_padding();
 
 
   //----------------------------------------------------------------
+  // tc6
+  // Test with 55 letters of 'a'. The length field fits in the
+  // final block.
+  //----------------------------------------------------------------
+  task tc6;
+    begin : tc6
+      tb_display_state = 1;
+      tc_ctr = tc_ctr + 1;
+      $display("TC6 started: 55 letters of 'a'.");
+
+      $display("Init the core.");
+      tb_init_in = 1'h1;
+      #(CLK_PERIOD);
+      tb_init_in = 1'h0;
+      #(CLK_PERIOD);
+
+      $display("Starting processing final block.");
+      tb_block[511 : 0] = {{55{8'h61}}, 72'h0};
+      tb_final_len      = 6'd55;
+      tb_final          = 1'h1;
+      #(CLK_PERIOD);
+      tb_final          = 1'h0;
+
+      #(CLK_PERIOD);
+      if (tb_padded_block == {{55{8'h61}}, 8'h80, 64'd440}) begin
+        $display("Correct final block: 0x%064x", tb_padded_block);
+      end
+      else begin
+        $display("Incorrect final block: 0x%064x", tb_padded_block);
+        $display("Expected final block:  0x%064x", {{55{8'h61}}, 8'h80, 64'd440});
+        error_ctr = error_ctr + 1;
+      end
+
+      wait_ready();
+      $display("Core done.");
+
+      if (tb_core_digest == 256'h9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318) begin
+        $display("Correct digest: 0x%064x", tb_core_digest);
+      end
+      else begin
+        $display("Incorrect digest: 0x%064x", tb_core_digest);
+        $display("Expected digest:  0x9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+        error_ctr = error_ctr + 1;
+      end
+
+      $display("TC%2d completed", tc_ctr);
+      $display();
+      tb_display_state = 0;
+    end
+  endtask // tc6
+
+
+  //----------------------------------------------------------------
+  // tc7
+  // Test with 56 letters of 'a'. The length field goes in an
+  // extra block.
+  //----------------------------------------------------------------
+  task tc7;
+    begin : tc7
+      tb_display_state = 1;
+      tc_ctr = tc_ctr + 1;
+      $display("TC7 started: 56 letters of 'a'.");
+
+      $display("Init the core.");
+      tb_init_in = 1'h1;
+      #(CLK_PERIOD);
+      tb_init_in = 1'h0;
+      #(CLK_PERIOD);
+
+      $display("Starting processing final block.");
+      tb_block[511 : 0] = {{56{8'h61}}, 64'h0};
+      tb_final_len      = 6'd56;
+      tb_final          = 1'h1;
+      #(CLK_PERIOD);
+      tb_final          = 1'h0;
+
+      #(CLK_PERIOD);
+      if (tb_padded_block == {{56{8'h61}}, 8'h80, 56'h0}) begin
+        $display("Correct final block: 0x%064x", tb_padded_block);
+      end
+      else begin
+        $display("Incorrect final block: 0x%064x", tb_padded_block);
+        $display("Expected final block:  0x%064x", {{56{8'h61}}, 8'h80, 56'h0});
+        error_ctr = error_ctr + 1;
+      end
+
+      // Wait for the core to start the final block, then for the extra block.
+      wait (!tb_core_ready);
+      wait (tb_core_ready && tb_padded_next);
+      @(negedge tb_clk);
+      if (tb_padded_block == {448'h0, 64'd448}) begin
+        $display("Correct extra block: 0x%064x", tb_padded_block);
+      end
+      else begin
+        $display("Incorrect extra block: 0x%064x", tb_padded_block);
+        $display("Expected extra block:  0x%064x", {448'h0, 64'd448});
+        error_ctr = error_ctr + 1;
+      end
+
+      wait_ready();
+      $display("Core done.");
+
+      if (tb_core_digest == 256'hb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a) begin
+        $display("Correct digest: 0x%064x", tb_core_digest);
+      end
+      else begin
+        $display("Incorrect digest: 0x%064x", tb_core_digest);
+        $display("Expected digest:  0xb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+        error_ctr = error_ctr + 1;
+      end
+
+      $display("TC%2d completed", tc_ctr);
+      $display();
+      tb_display_state = 0;
+    end
+  endtask // tc7
+
+
+  //----------------------------------------------------------------
   // sha256_final_padding_test
   //----------------------------------------------------------------
   initial
@@ -595,6 +714,8 @@ module tb_sha256_final_padding();
       tc3();
       tc4();
       tc5();
+      tc6();
+      tc7();
 
       display_test_result();
 
