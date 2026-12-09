@@ -57,6 +57,9 @@ module tb_sha256();
   parameter CTRL_INIT_VALUE  = 8'h01;
   parameter CTRL_NEXT_VALUE  = 8'h02;
   parameter CTRL_MODE_VALUE  = 8'h04;
+  parameter CTRL_PADDING_ENABLE_VALUE = 32'h00000008;
+  parameter CTRL_FINAL_VALUE          = 32'h00000010;
+  parameter CTRL_FINAL_LEN_LSB        = 8;
 
   parameter ADDR_STATUS      = 8'h09;
   parameter STATUS_READY_BIT = 0;
@@ -421,19 +424,12 @@ module tb_sha256();
     begin
       $display("*** TC%01d - Single block test started.", tc_ctr);
 
-      // Perform init.
-      if (mode) begin
-        write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_INIT_VALUE));
-      end else begin
-        write_word(ADDR_CTRL, CTRL_INIT_VALUE);
-      end
-
-      // Write block and pull next.
       write_block(block);
+
       if (mode)
-        write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_NEXT_VALUE));
+        write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_INIT_VALUE));
       else
-        write_word(ADDR_CTRL, CTRL_NEXT_VALUE);
+        write_word(ADDR_CTRL, CTRL_INIT_VALUE);
 
       #(CLK_PERIOD);
       wait_ready();
@@ -476,18 +472,13 @@ module tb_sha256();
     begin
       $display("*** TC%01d - Double block test started.", tc_ctr);
 
-      // Init.
+      // First block
+      write_block(block0);
+
       if (mode)
         write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_INIT_VALUE));
       else
         write_word(ADDR_CTRL, CTRL_INIT_VALUE);
-
-      // First block
-      write_block(block0);
-      if (mode)
-        write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_NEXT_VALUE));
-      else
-        write_word(ADDR_CTRL, CTRL_NEXT_VALUE);
 
       #(CLK_PERIOD);
       wait_ready();
@@ -511,6 +502,7 @@ module tb_sha256();
 
       // Final block
       write_block(block1);
+
       if (mode)
         write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_NEXT_VALUE));
       else
@@ -641,13 +633,8 @@ module tb_sha256();
 
       $display("Running test for 9 block issue.");
       tc_ctr = tc_ctr + 1;
-
-      // Init.
-      write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_INIT_VALUE));
-      #(CLK_PERIOD);
-
       write_block(block0);
-      write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_NEXT_VALUE));
+      write_word(ADDR_CTRL, (CTRL_MODE_VALUE + CTRL_INIT_VALUE));
       #(CLK_PERIOD);
       wait_ready();
 
@@ -708,6 +695,80 @@ module tb_sha256();
 
 
   //----------------------------------------------------------------
+  // final_padding_test()
+  //
+  // Submit an optional full block and a final block through the API.
+  //----------------------------------------------------------------
+  task final_padding_test(input           has_full_block,
+                          input [5 : 0]   final_len,
+                          input [511 : 0] final_block,
+                          input [255 : 0] expected);
+    reg [31 : 0] padding_ctrl;
+    reg [31 : 0] final_len_field;
+    begin
+      padding_ctrl = CTRL_MODE_VALUE | CTRL_PADDING_ENABLE_VALUE;
+      final_len_field = {26'h0, final_len} << CTRL_FINAL_LEN_LSB;
+      $display("*** TC%01d - Final padding for %0d bytes.", tc_ctr,
+               (has_full_block ? 64 : 0) + final_len);
+
+      write_word(ADDR_CTRL, padding_ctrl | CTRL_INIT_VALUE);
+
+      if (has_full_block) begin
+        write_block({64{8'h61}});
+        write_word(ADDR_CTRL, padding_ctrl | CTRL_NEXT_VALUE);
+        #(CLK_PERIOD);
+        wait_ready();
+      end
+
+      write_block(final_block);
+      write_word(ADDR_CTRL, padding_ctrl | CTRL_FINAL_VALUE | final_len_field);
+      #(CLK_PERIOD);
+      wait_ready();
+      read_digest();
+
+      if (digest_data === expected) begin
+        $display("TC%01d: OK.", tc_ctr);
+      end
+      else begin
+        $display("TC%01d: ERROR in final padding digest.", tc_ctr);
+        $display("TC%01d: Expected: 0x%064x", tc_ctr, expected);
+        $display("TC%01d: Got:      0x%064x", tc_ctr, digest_data);
+        error_ctr = error_ctr + 1;
+      end
+
+      tc_ctr = tc_ctr + 1;
+    end
+  endtask // final_padding_test
+
+
+  //----------------------------------------------------------------
+  // final_padding_tests()
+  //
+  // Use the same messages as tb_sha256_final_padding.
+  //----------------------------------------------------------------
+  task final_padding_tests;
+    begin
+      final_padding_test(1'b0, 6'd0, 512'h0,
+                         256'he3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855);
+      final_padding_test(1'b0, 6'd3, {24'h616263, 488'h0},
+                         256'hba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad);
+      final_padding_test(1'b1, 6'd0, 512'h0,
+                         256'hffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb);
+      final_padding_test(1'b1, 6'd1, {8'h61, 504'h0},
+                         256'h635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0);
+      final_padding_test(1'b0, 6'd63, {{63{8'h61}}, 8'h0},
+                         256'h7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34);
+      final_padding_test(1'b0, 6'd55, {{55{8'h61}}, 72'h0},
+                         256'h9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318);
+      final_padding_test(1'b0, 6'd56, {{56{8'h61}}, 64'h0},
+                         256'hb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a);
+      final_padding_test(1'b1, 6'd56, {{56{8'h61}}, 64'h0},
+                         256'h2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c);
+    end
+  endtask // final_padding_tests
+
+
+  //----------------------------------------------------------------
   // The main test functionality.
   //----------------------------------------------------------------
   initial
@@ -721,6 +782,7 @@ module tb_sha256();
       sha224_tests();
       sha256_tests();
       issue_test();
+      final_padding_tests();
 
       display_test_result();
 

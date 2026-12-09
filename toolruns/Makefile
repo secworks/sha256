@@ -57,17 +57,18 @@ WMEM_TB_SRC = ../src/tb/tb_sha256_w_mem.v
 CORE_SRC = ../src/rtl/sha256_core.v ../src/rtl/sha256_k_constants.v ../src/rtl/sha256_w_mem.v
 CORE_TB_SRC = ../src/tb/tb_sha256_core.v
 
-TOP_SRC = ../src/rtl/sha256.v $(CORE_SRC)
+PADDING_SRC = ../src/rtl/sha256_final_padding.v
+PADDING_TB_SRC = ../src/tb/tb_sha256_final_padding.v
+
+TOP_SRC = ../src/rtl/sha256.v ../src/rtl/sha256_core_with_final_padding.v $(PADDING_SRC) $(CORE_SRC)
 TOP_TB_SRC = ../src/tb/tb_sha256.v
 
 AXI4_SRC = ../src/interfaces/axi4/rtl/sha256_axi4.v ../src/interfaces/axi4/rtl/sha256_axi4_slave.v $(CORE_SRC)
 AXI4_TB_SRC = ../src/interfaces/axi4/tb/tb_sha256_axi4.v
 
-PADDING_SRC = ../src/rtl/sha256_final_padding.v
-PADDING_TB_SRC = ../src/tb/tb_sha256_final_padding.v
-
 CC = iverilog
 CC_FLAGS = -Wall
+VVP ?= vvp
 
 LINT = verilator
 LINT_FLAGS = +1364-2005ext+ --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME
@@ -113,23 +114,23 @@ sim-stream: $(REFERENCE_FILE).padded $(REFERENCE_FILE).sha
 
 
 sim-top: top.sim
-	./top.sim
+	$(VVP) $<
 
 
 sim-core: core.sim
-	./core.sim
+	$(VVP) $<
 
 
 sim-wmem: wmem.sim
-	./wmem.sim
+	$(VVP) $<
 
 
 sim-axi4: axi4.sim
-	./axi4.sim
+	$(VVP) $<
 
 
 sim-padding: final_padding.sim
-	./final_padding.sim
+	$(VVP) $<
 
 
 lint: $(TOP_SRC)

@@ -629,21 +629,33 @@ module tb_sha256_final_padding();
 
 
   //----------------------------------------------------------------
-  // tc7
-  // Test with 56 letters of 'a'. The length field goes in an
-  // extra block.
+  // two_padding_block_test
+  // Test 56 or 120 letters of 'a'. The length field goes in an extra block.
   //----------------------------------------------------------------
-  task tc7;
-    begin : tc7
+  task two_padding_block_test(input           has_full_block,
+                              input [63 : 0]  bit_length,
+                              input [255 : 0] expected_digest);
+    begin : two_padding_block_test
       tb_display_state = 1;
       tc_ctr = tc_ctr + 1;
-      $display("TC7 started: 56 letters of 'a'.");
+      $display("TC%2d started: %0d letters of 'a'.", tc_ctr, bit_length >> 3);
 
       $display("Init the core.");
       tb_init_in = 1'h1;
       #(CLK_PERIOD);
       tb_init_in = 1'h0;
       #(CLK_PERIOD);
+
+      if (has_full_block) begin
+        $display("Starting processing the first block.");
+        tb_block = {64{8'h61}};
+        tb_next = 1'h1;
+        #(CLK_PERIOD);
+        tb_next = 1'h0;
+        #(CLK_PERIOD);
+        wait_ready();
+        #(CLK_PERIOD);
+      end
 
       $display("Starting processing final block.");
       tb_block[511 : 0] = {{56{8'h61}}, 64'h0};
@@ -666,24 +678,24 @@ module tb_sha256_final_padding();
       wait (!tb_core_ready);
       wait (tb_core_ready && tb_padded_next);
       @(negedge tb_clk);
-      if (tb_padded_block == {448'h0, 64'd448}) begin
+      if (tb_padded_block == {448'h0, bit_length}) begin
         $display("Correct extra block: 0x%064x", tb_padded_block);
       end
       else begin
         $display("Incorrect extra block: 0x%064x", tb_padded_block);
-        $display("Expected extra block:  0x%064x", {448'h0, 64'd448});
+        $display("Expected extra block:  0x%064x", {448'h0, bit_length});
         error_ctr = error_ctr + 1;
       end
 
       wait_ready();
       $display("Core done.");
 
-      if (tb_core_digest == 256'hb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a) begin
+      if (tb_core_digest == expected_digest) begin
         $display("Correct digest: 0x%064x", tb_core_digest);
       end
       else begin
         $display("Incorrect digest: 0x%064x", tb_core_digest);
-        $display("Expected digest:  0xb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+        $display("Expected digest:  0x%064x", expected_digest);
         error_ctr = error_ctr + 1;
       end
 
@@ -691,7 +703,7 @@ module tb_sha256_final_padding();
       $display();
       tb_display_state = 0;
     end
-  endtask // tc7
+  endtask // two_padding_block_test
 
 
   //----------------------------------------------------------------
@@ -715,7 +727,10 @@ module tb_sha256_final_padding();
       tc4();
       tc5();
       tc6();
-      tc7();
+      two_padding_block_test(1'b0, 64'd448,
+                             256'hb35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a);
+      two_padding_block_test(1'b1, 64'd960,
+                             256'h2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c);
 
       display_test_result();
 
