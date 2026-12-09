@@ -49,13 +49,6 @@ please contact [Assured Security
 Consultants](https://www.assured.se/contact).
 
 
-### Contact information ##
-Assured provides customer support including customization, integration
-and system development related to the core. For more information,
-please contact [Assured Security
-Consultants](https://www.assured.se/contact).
-
-
 ## Implementation details ##
 The sha256 design is divided into the following sections.
 - src/rtl - RTL source files
