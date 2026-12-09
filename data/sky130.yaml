@@ -3,6 +3,8 @@ PDK: sky130A
 VERILOG_FILES:
   - dir::../src/rtl/sha256.v
   - dir::../src/rtl/sha256_core.v
+  - dir::../src/rtl/sha256_core_with_final_padding.v
+  - dir::../src/rtl/sha256_final_padding.v
   - dir::../src/rtl/sha256_k_constants.v
   - dir::../src/rtl/sha256_w_mem.v
 CLOCK_PORT: clk

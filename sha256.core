@@ -9,6 +9,8 @@ filesets:
     files:
       - src/rtl/sha256.v
       - src/rtl/sha256_core.v
+      - src/rtl/sha256_core_with_final_padding.v
+      - src/rtl/sha256_final_padding.v
       - src/rtl/sha256_k_constants.v
       - src/rtl/sha256_w_mem.v
     file_type : verilogSource

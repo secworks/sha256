@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          yosys -p 'read_verilog src/rtl/sha256.v src/rtl/sha256_core.v src/rtl/sha256_k_constants.v src/rtl/sha256_w_mem.v; synth_xilinx -family xc7 -top sha256; stat; write_json sha256.json' 2>&1 | tee synth.log
+          yosys -p 'read_verilog src/rtl/sha256.v src/rtl/sha256_core.v src/rtl/sha256_k_constants.v src/rtl/sha256_w_mem.v src/rtl/sha256_core_with_final_padding.v src/rtl/sha256_final_padding.v; synth_xilinx -family xc7 -top sha256; stat; write_json sha256.json' 2>&1 | tee synth.log
       - uses: actions/upload-artifact@v6
         if: always()
         with:

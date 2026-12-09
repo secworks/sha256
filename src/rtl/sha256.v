@@ -66,6 +66,10 @@ module sha256(
   localparam CTRL_INIT_BIT    = 0;
   localparam CTRL_NEXT_BIT    = 1;
   localparam CTRL_MODE_BIT    = 2;
+  localparam CTRL_PADDING_ENABLE_BIT = 3;
+  localparam CTRL_FINAL_BIT          = 4;
+  localparam CTRL_FINAL_LEN_MSB      = 13;
+  localparam CTRL_FINAL_LEN_LSB      = 8;
 
   localparam ADDR_STATUS      = 8'h09;
   localparam STATUS_READY_BIT = 0;
@@ -81,7 +85,9 @@ module sha256(
   localparam CORE_NAME1     = 32'h2d323536; // "-256"
   localparam CORE_VERSION   = 32'h312e3830; // "1.80"
 
+  /* verilator lint_off UNUSEDPARAM */
   localparam MODE_SHA_224   = 1'h0;
+  /* verilator lint_on UNUSEDPARAM */
   localparam MODE_SHA_256   = 1'h1;
 
 
@@ -98,7 +104,17 @@ module sha256(
   reg mode_new;
   reg mode_we;
 
+  reg padding_enable_reg;
+  reg padding_enable_new;
+
+  reg final_reg;
+  reg final_new;
+
+  reg [5 : 0] final_len_reg;
+  reg [5 : 0] final_len_new;
+
   reg ready_reg;
+  reg block_pending_reg;
 
   reg [31 : 0] block_reg [0 : 15];
   reg          block_we;
@@ -133,23 +149,25 @@ module sha256(
 
 
   //----------------------------------------------------------------
-  // core instantiation.
+  // Core and final padding instantiation.
   //----------------------------------------------------------------
-  sha256_core core(
-                   .clk(clk),
-                   .reset_n(reset_n),
+  sha256_core_with_final_padding sha256_core_with_final_padding_inst(
+    .clk(clk),
+    .reset_n(reset_n),
 
-                   .init(init_reg),
-                   .next(next_reg),
-                   .mode(mode_reg),
+    .init(init_reg),
+    .next(next_reg),
+    .mode(mode_reg),
+    .padding_enable(padding_enable_reg),
+    .final_block(final_reg),
+    .final_len(final_len_reg),
 
-                   .block(core_block),
+    .block(core_block),
 
-                   .ready(core_ready),
-
-                   .digest(core_digest),
-                   .digest_valid(core_digest_valid)
-                  );
+    .ready(core_ready),
+    .digest(core_digest),
+    .digest_valid(core_digest_valid)
+  );
 
 
   //----------------------------------------------------------------
@@ -171,7 +189,11 @@ module sha256(
           init_reg         <= 0;
           next_reg         <= 0;
           ready_reg        <= 0;
-          mode_reg         <= MODE_SHA_256;
+          block_pending_reg <= 0;
+          mode_reg           <= MODE_SHA_256;
+          padding_enable_reg <= 1'b0;
+          final_reg          <= 1'b0;
+          final_len_reg      <= 6'd0;
           digest_reg       <= 256'h0;
           digest_valid_reg <= 0;
         end
@@ -181,9 +203,25 @@ module sha256(
           digest_valid_reg <= core_digest_valid;
           init_reg         <= init_new;
           next_reg         <= next_new;
+          final_reg        <= final_new;
 
-          if (mode_we)
-            mode_reg <= mode_new;
+          if (final_new) begin
+            final_len_reg <= final_len_new;
+          end
+
+          // The wrapper takes an extra cycle to lower ready after a block command.
+          // Hide status from the previous block until the wrapper is busy.
+          if (padding_enable_new && (next_new || final_new)) begin
+            block_pending_reg <= 1'b1;
+          end
+          else if (!core_ready) begin
+            block_pending_reg <= 1'b0;
+          end
+
+          if (mode_we) begin
+            mode_reg           <= mode_new;
+            padding_enable_reg <= padding_enable_new;
+          end
 
           if (core_digest_valid)
             digest_reg <= core_digest;
@@ -203,9 +241,12 @@ module sha256(
   always @*
     begin : api_logic
       init_new      = 0;
-      next_new      = 0;
-      mode_new      = 0;
-      mode_we       = 0;
+      next_new           = 1'b0;
+      mode_new           = 1'b0;
+      padding_enable_new = 1'b0;
+      mode_we            = 1'b0;
+      final_new          = 1'b0;
+      final_len_new      = 6'd0;
       block_we      = 0;
       tmp_read_data = 32'h0;
       tmp_error     = 0;
@@ -216,10 +257,18 @@ module sha256(
             begin
               if (address == ADDR_CTRL)
                 begin
-                  init_new = write_data[CTRL_INIT_BIT];
-                  next_new = write_data[CTRL_NEXT_BIT];
-                  mode_new = write_data[CTRL_MODE_BIT];
-                  mode_we  = 1;
+                  init_new           = write_data[CTRL_INIT_BIT];
+                  mode_new           = write_data[CTRL_MODE_BIT];
+                  padding_enable_new = write_data[CTRL_PADDING_ENABLE_BIT];
+                  mode_we            = 1'b1;
+
+                  if (padding_enable_new && write_data[CTRL_FINAL_BIT]) begin
+                    final_new     = 1'b1;
+                    final_len_new = write_data[CTRL_FINAL_LEN_MSB : CTRL_FINAL_LEN_LSB];
+                  end
+                  else if (write_data[CTRL_NEXT_BIT]) begin
+                    next_new = 1'b1;
+                  end
                 end
 
               if ((address >= ADDR_BLOCK0) && (address <= ADDR_BLOCK15))
@@ -245,11 +294,23 @@ module sha256(
                 ADDR_VERSION:
                   tmp_read_data = CORE_VERSION;
 
-                ADDR_CTRL:
-                  tmp_read_data = {29'h0, mode_reg, next_reg, init_reg};
+                ADDR_CTRL: begin
+                  tmp_read_data[CTRL_INIT_BIT] = init_reg;
+                  tmp_read_data[CTRL_NEXT_BIT] = next_reg;
+                  tmp_read_data[CTRL_MODE_BIT] = mode_reg;
+                  tmp_read_data[CTRL_PADDING_ENABLE_BIT] = padding_enable_reg;
+                  tmp_read_data[CTRL_FINAL_BIT] = final_reg;
+                end
 
-                ADDR_STATUS:
-                  tmp_read_data = {30'h0, digest_valid_reg, ready_reg};
+                ADDR_STATUS: begin
+                  tmp_read_data[STATUS_READY_BIT] = ready_reg;
+                  tmp_read_data[STATUS_VALID_BIT] = digest_valid_reg;
+                  if (padding_enable_reg) begin
+                    tmp_read_data[STATUS_READY_BIT] = ready_reg && !block_pending_reg;
+                    tmp_read_data[STATUS_VALID_BIT] = digest_valid_reg && ready_reg &&
+                                                      !block_pending_reg;
+                  end
+                end
 
                 default:
                   begin

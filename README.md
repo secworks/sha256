@@ -21,6 +21,9 @@ The core has been completed for a long time and been used in several
 designs in ASICs as well as in FPGAs. The core is considered mature and
 ready for use. Minor changes are non-functional cleanups of code.
 
+Optional automatic final padding is new and has seen less use in
+practice than the compression core.
+
 
 ## Introduction
 Hardware implementation of the SHA-256 cryptographic hash function with
@@ -34,8 +37,16 @@ there is no sharing of operations such as adders.
 The hardware implementation is complemented by a functional model
 written in Python.
 
-Note that the core does **NOT** implement padding of final block. The
-caller is expected to handle padding.
+The compression core (`sha256_core`) processes complete 512-bit blocks.
+The register wrapper (`sha256.v`) supports optional automatic final
+padding for byte-aligned messages.
+
+
+### Contact information ##
+Assured provides customer support including customization, integration
+and system development related to the core. For more information,
+please contact [Assured Security
+Consultants](https://www.assured.se/contact).
 
 
 ### Contact information ##
@@ -66,11 +77,11 @@ interfaces (512 bit block input, 256 bit digest). In order to make it
 usable you probably want to wrap the core with a bus interface.
 
 
-The provided top level wrapper, sha256.v provides a simple 32-bit memory
-like interface. The core (sha256_core) will sample all data inputs when
-given the init or next signal. the wrapper contains additional data
-registers. This allows you to load a new block while the core is
-processing the previous block.
+The top-level wrapper (`sha256.v`) provides a 32-bit memory-mapped
+interface with its own block registers. Load a block into those registers
+before issuing the command that submits it. Once the current block has
+been accepted, you can load the next block while the core processes the
+current one. Wait for `STATUS.ready` before submitting the next block.
 
 
 The core supports both sha224 and sha256 modes. The default mode is
@@ -85,7 +96,52 @@ Regarding SHA224, it is up to the user to only read seven, not eight
 words from the digest registers. The core will update the LSW too.
 
 
+## Automatic final padding
+
+The `sha256` register wrapper can apply final padding to byte-aligned
+SHA-256 and SHA-224 messages according to
+[FIPS 180-4, section 5.1.1](https://csrc.nist.gov/pubs/fips/180-4/upd1/final).
+The padding logic counts the total message length in bits and emits an
+extra block when the last partial block contains 56 to 63 bytes.
+
+Control register (`CTRL`, address `0x08`)
+
+| Bits | Field | Description |
+| --- | --- | --- |
+| 0 | `init` | Starts a new message. With padding disabled, it also submits the first complete block. |
+| 1 | `next` | Submits a complete 64-byte block. |
+| 2 | `mode` | Set to 1 for SHA-256 or 0 for SHA-224. |
+| 3 | `padding_enable` | Enables automatic padding. Defaults to 0 after reset. |
+| 4 | `final` | Submits the final partial block when padding is enabled. |
+| 13:8 | `final_len` | Number of valid bytes in the final block, from 0 to 63. Write it with `final`. These bits read as zero. |
+
+Each write to `CTRL` updates both `mode` and `padding_enable`. Keep both
+settings consistent throughout the message. With padding disabled, supply
+complete, already padded blocks. Load the first block before issuing
+`init` and submit subsequent blocks with `next`.
+
+With padding enabled, wait for `STATUS.ready` before starting and use
+this sequence.
+
+1. Write `init` to begin the message.
+2. Load each complete 64-byte block and write `next`. Wait for
+   `STATUS.ready` after each block.
+3. Load the remaining 0 to 63 bytes at the start of the block buffer, in
+   the most significant bytes. Write `final` and `final_len` together.
+   For an empty message or a message ending on a block boundary, write
+   `final` with `final_len = 0`.
+4. Wait for `STATUS.ready` and `STATUS.digest_valid` before reading the
+   digest.
+
+For example, to hash `abc` with SHA-256, write `0x0000000d` to `CTRL`,
+load `0x61626300` into the first block word and zero the remaining words,
+then write `0x0000031c` to `CTRL`.
+
+
 ## Streaming interface ##
+
+The streaming interface does not include the final padding functionality.
+The caller must apply final padding to the message before submitting it.
 There is a streaming interface for the core contributed by
 [Olof Kindgren](https://github.com/olofk).
 
@@ -94,6 +150,9 @@ There is a streaming interface for the core contributed by
 
 
 ## AXI4 interface ##
+
+The AXI4 interface does not include the final padding functionality.
+The caller must apply final padding to the message before submitting it.
 
 **NOTE** This interface is currently being developed. Expect bugs as this
 interface is still under development.
