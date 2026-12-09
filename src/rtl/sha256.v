@@ -72,8 +72,10 @@ module sha256(
   localparam CTRL_FINAL_LEN_LSB      = 8;
 
   localparam ADDR_STATUS      = 8'h09;
+  /* verilator lint_off UNUSEDPARAM */
   localparam STATUS_READY_BIT = 0;
   localparam STATUS_VALID_BIT = 1;
+  /* verilator lint_on UNUSEDPARAM */
 
   localparam ADDR_BLOCK0    = 8'h10;
   localparam ADDR_BLOCK15   = 8'h1f;
@@ -85,7 +87,9 @@ module sha256(
   localparam CORE_NAME1     = 32'h2d323536; // "-256"
   localparam CORE_VERSION   = 32'h312e3830; // "1.80"
 
+  /* verilator lint_off UNUSEDPARAM */
   localparam MODE_SHA_224   = 1'h0;
+  /* verilator lint_on UNUSEDPARAM */
   localparam MODE_SHA_256   = 1'h1;
 
 

@@ -77,7 +77,9 @@ module sha256_final_padding(
   //----------------------------------------------------------------
   // Registers including update variables and write enable.
   //----------------------------------------------------------------
+  /* verilator lint_off UNUSEDSIGNAL */
   reg [511 : 0] block_reg;
+  /* verilator lint_on UNUSEDSIGNAL */
   reg           block_we;
 
   reg [5 : 0]   final_len_reg;
@@ -124,7 +126,7 @@ module sha256_final_padding(
   //----------------------------------------------------------------
   // reg_update
   //----------------------------------------------------------------
-  always @ (posedge clk)
+  always @ (posedge clk or negedge reset_n)
     begin : reg_update
       if (!reset_n) begin
 	    block_reg                     <= 512'h0;
