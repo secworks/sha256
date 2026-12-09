@@ -1,0 +1,40 @@
+name: build-artix7
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-artix7:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          version: '2026-11-29'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log tool versions
+        run: |
+          yosys -V
+      - name: Synthesis
+        shell: bash
+        run: |
+          set -o pipefail
+          yosys -p 'read_verilog src/rtl/sha256.v src/rtl/sha256_core.v src/rtl/sha256_k_constants.v src/rtl/sha256_w_mem.v; synth_xilinx -family xc7 -top sha256; stat; write_json sha256.json' 2>&1 | tee synth.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: fpga-artix7
+          path: |
+            *.log
+            sha256.json
+          if-no-files-found: warn
