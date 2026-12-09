@@ -72,10 +72,8 @@ module sha256(
   localparam CTRL_FINAL_LEN_LSB      = 8;
 
   localparam ADDR_STATUS      = 8'h09;
-  /* verilator lint_off UNUSEDPARAM */
   localparam STATUS_READY_BIT = 0;
   localparam STATUS_VALID_BIT = 1;
-  /* verilator lint_on UNUSEDPARAM */
 
   localparam ADDR_BLOCK0    = 8'h10;
   localparam ADDR_BLOCK15   = 8'h1f;
@@ -108,9 +106,6 @@ module sha256(
 
   reg padding_enable_reg;
   reg padding_enable_new;
-
-  reg legacy_start_reg;
-  reg legacy_start_new;
 
   reg final_reg;
   reg final_new;
@@ -163,6 +158,7 @@ module sha256(
     .init(init_reg),
     .next(next_reg),
     .mode(mode_reg),
+    .padding_enable(padding_enable_reg),
     .final_block(final_reg),
     .final_len(final_len_reg),
 
@@ -196,7 +192,6 @@ module sha256(
           block_pending_reg <= 0;
           mode_reg           <= MODE_SHA_256;
           padding_enable_reg <= 1'b0;
-          legacy_start_reg   <= 1'b0;
           final_reg          <= 1'b0;
           final_len_reg      <= 6'd0;
           digest_reg       <= 256'h0;
@@ -208,7 +203,6 @@ module sha256(
           digest_valid_reg <= core_digest_valid;
           init_reg         <= init_new;
           next_reg         <= next_new;
-          legacy_start_reg <= legacy_start_new;
           final_reg        <= final_new;
 
           if (final_new) begin
@@ -217,7 +211,7 @@ module sha256(
 
           // The wrapper takes an extra cycle to lower ready after a block command.
           // Hide status from the previous block until the wrapper is busy.
-          if (legacy_start_new || next_new || final_new) begin
+          if (padding_enable_new && (next_new || final_new)) begin
             block_pending_reg <= 1'b1;
           end
           else if (!core_ready) begin
@@ -247,11 +241,10 @@ module sha256(
   always @*
     begin : api_logic
       init_new      = 0;
-      next_new           = legacy_start_reg;
+      next_new           = 1'b0;
       mode_new           = 1'b0;
       padding_enable_new = 1'b0;
       mode_we            = 1'b0;
-      legacy_start_new   = 1'b0;
       final_new          = 1'b0;
       final_len_new      = 6'd0;
       block_we      = 0;
@@ -269,14 +262,11 @@ module sha256(
                   padding_enable_new = write_data[CTRL_PADDING_ENABLE_BIT];
                   mode_we            = 1'b1;
 
-                  // In legacy mode init starts the first complete block.
-                  // The wrapper needs init one cycle before next.
-                  legacy_start_new = init_new && !padding_enable_new;
                   if (padding_enable_new && write_data[CTRL_FINAL_BIT]) begin
                     final_new     = 1'b1;
                     final_len_new = write_data[CTRL_FINAL_LEN_MSB : CTRL_FINAL_LEN_LSB];
                   end
-                  else if (!legacy_start_new && write_data[CTRL_NEXT_BIT]) begin
+                  else if (write_data[CTRL_NEXT_BIT]) begin
                     next_new = 1'b1;
                   end
                 end
@@ -312,9 +302,15 @@ module sha256(
                   tmp_read_data[CTRL_FINAL_BIT] = final_reg;
                 end
 
-                ADDR_STATUS:
-                  tmp_read_data = {30'h0, digest_valid_reg & ready_reg & !block_pending_reg,
-                                          ready_reg & !block_pending_reg};
+                ADDR_STATUS: begin
+                  tmp_read_data[STATUS_READY_BIT] = ready_reg;
+                  tmp_read_data[STATUS_VALID_BIT] = digest_valid_reg;
+                  if (padding_enable_reg) begin
+                    tmp_read_data[STATUS_READY_BIT] = ready_reg && !block_pending_reg;
+                    tmp_read_data[STATUS_VALID_BIT] = digest_valid_reg && ready_reg &&
+                                                      !block_pending_reg;
+                  end
+                end
 
                 default:
                   begin

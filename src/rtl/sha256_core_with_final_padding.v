@@ -43,6 +43,7 @@ module sha256_core_with_final_padding(
     input wire            init,
     input wire            next,
     input wire            mode,
+    input wire            padding_enable,
     input wire            final_block,
     input wire [5 : 0]    final_len,
     input wire [511 : 0]  block,
@@ -52,33 +53,64 @@ module sha256_core_with_final_padding(
     output wire           digest_valid
   );
 
-  wire           padding_to_core_init;
-  wire           padding_to_core_next;
-  wire [511 : 0] padding_to_core_block;
+  reg            first_block_reg;
+  wire           first_block_new;
+  wire           first_block_we;
+
+  wire           padding_to_wrapper_init;
+  wire           padding_to_wrapper_next;
+  wire           padding_to_wrapper_ready;
+  wire [511 : 0] padding_to_wrapper_block;
   wire           core_to_padding_ready;
+
+  wire           padding_block_accepted;
+  wire           wrapper_to_core_init;
+  wire           wrapper_to_core_next;
+  wire [511 : 0] wrapper_to_core_block;
+
+  // With padding enabled, init marks the message start. The first
+  // block supplied by the padding module starts the compression core.
+  assign padding_block_accepted = padding_enable && padding_to_wrapper_next &&
+                                  core_to_padding_ready;
+  assign first_block_new = padding_to_wrapper_init && !padding_block_accepted;
+  assign first_block_we  = padding_to_wrapper_init || padding_block_accepted;
+
+  assign wrapper_to_core_init  = padding_enable ? (padding_block_accepted && first_block_reg) : init;
+  assign wrapper_to_core_next  = padding_enable ? (padding_block_accepted && !first_block_reg) : next;
+  assign wrapper_to_core_block = padding_enable ? padding_to_wrapper_block : block;
+  assign ready = padding_enable ? padding_to_wrapper_ready : core_to_padding_ready;
+
+  always @ (posedge clk or negedge reset_n) begin
+    if (!reset_n) begin
+      first_block_reg <= 1'b1;
+    end
+    else if (first_block_we) begin
+      first_block_reg <= first_block_new;
+    end
+  end
 
   sha256_final_padding sha256_final_padding_inst(
     .clk(clk),
     .reset_n(reset_n),
-    .init_in(init),
-    .next_in(next),
-    .final_in(final_block),
+    .init_in(init && padding_enable),
+    .next_in(next && padding_enable),
+    .final_in(final_block && padding_enable),
     .final_len(final_len),
     .block_in(block),
     .core_ready(core_to_padding_ready),
-    .init_out(padding_to_core_init),
-    .next_out(padding_to_core_next),
-    .ready_out(ready),
-    .block_out(padding_to_core_block)
+    .init_out(padding_to_wrapper_init),
+    .next_out(padding_to_wrapper_next),
+    .ready_out(padding_to_wrapper_ready),
+    .block_out(padding_to_wrapper_block)
   );
 
   sha256_core sha256_core_inst(
     .clk(clk),
     .reset_n(reset_n),
-    .init(padding_to_core_init),
-    .next(padding_to_core_next),
+    .init(wrapper_to_core_init),
+    .next(wrapper_to_core_next),
     .mode(mode),
-    .block(padding_to_core_block),
+    .block(wrapper_to_core_block),
     .ready(core_to_padding_ready),
     .digest(digest),
     .digest_valid(digest_valid)

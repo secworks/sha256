@@ -58,9 +58,10 @@ CORE_SRC = ../src/rtl/sha256_core.v ../src/rtl/sha256_k_constants.v ../src/rtl/s
 CORE_TB_SRC = ../src/tb/tb_sha256_core.v
 
 PADDING_SRC = ../src/rtl/sha256_final_padding.v
+PADDING_WRAPPER_SRC = ../src/rtl/sha256_core_with_final_padding.v
 PADDING_TB_SRC = ../src/tb/tb_sha256_final_padding.v
 
-TOP_SRC = ../src/rtl/sha256.v ../src/rtl/sha256_core_with_final_padding.v $(PADDING_SRC) $(CORE_SRC)
+TOP_SRC = ../src/rtl/sha256.v $(PADDING_WRAPPER_SRC) $(PADDING_SRC) $(CORE_SRC)
 TOP_TB_SRC = ../src/tb/tb_sha256.v
 
 AXI4_SRC = ../src/interfaces/axi4/rtl/sha256_axi4.v ../src/interfaces/axi4/rtl/sha256_axi4_slave.v $(CORE_SRC)
@@ -97,7 +98,7 @@ axi4.sim: $(AXI4_TB_SRC) $(AXI4_SRC)
 	$(CC) $(CC_FLAGS) -o axi4.sim $^
 
 
-final_padding.sim:  $(PADDING_TB_SRC) $(PADDING_SRC) $(CORE_SRC)
+final_padding.sim:  $(PADDING_TB_SRC) $(PADDING_WRAPPER_SRC) $(PADDING_SRC) $(CORE_SRC)
 	$(CC) $(CC_FLAGS) -o final_padding.sim $^
 
 reference_file:

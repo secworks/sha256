@@ -784,6 +784,10 @@ module tb_sha256();
       issue_test();
       final_padding_tests();
 
+      // Disable padding with INIT and submit a pre-padded block without a reset.
+      single_block_test(SHA256_MODE, {24'h616263, 8'h80, 416'h0, 64'd24},
+                        256'hba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad);
+
       display_test_result();
 
       $display("   -- Testbench for sha256 done. --");

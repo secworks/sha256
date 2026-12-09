@@ -71,7 +71,6 @@ module tb_sha256_final_padding();
   wire           tb_core_valid;
   reg            tb_core_mode;
 
-  wire           tb_padded_init;
   wire           tb_padded_next;
   wire [511 : 0] tb_padded_block;
   wire           tb_padded_ready;
@@ -80,35 +79,24 @@ module tb_sha256_final_padding();
   //----------------------------------------------------------------
   // sha256_final_padding devices under test.
   //----------------------------------------------------------------
-  sha256_final_padding dut(
-			   .clk(tb_clk),
-			   .reset_n(tb_reset_n),
+  sha256_core_with_final_padding sha256_core_with_final_padding_inst(
+    .clk(tb_clk),
+    .reset_n(tb_reset_n),
+    .init(tb_init_in),
+    .next(tb_next),
+    .mode(tb_core_mode),
+    .padding_enable(1'b1),
+    .final_block(tb_final),
+    .final_len(tb_final_len),
+    .block(tb_block),
+    .ready(tb_padded_ready),
+    .digest(tb_core_digest),
+    .digest_valid(tb_core_valid)
+  );
 
-			   .init_in(tb_init_in),
-			   .next_in(tb_next),
-			   .final_in(tb_final),
-			   .final_len(tb_final_len),
-			   .block_in(tb_block),
-
-			   .core_ready(tb_core_ready),
-
-			   .init_out(tb_padded_init),
-			   .next_out(tb_padded_next),
-			   .ready_out(tb_padded_ready),
-			   .block_out(tb_padded_block)
-			  );
-
-  sha256_core core(
-		   .clk(tb_clk),
-		   .reset_n(tb_reset_n),
-		   .init(tb_padded_init),
-		   .next(tb_padded_next),
-		   .mode(tb_core_mode),
-		   .block(tb_padded_block),
-		   .ready(tb_core_ready),
-		   .digest(tb_core_digest),
-		   .digest_valid(tb_core_valid)
-		   );
+  assign tb_core_ready = sha256_core_with_final_padding_inst.core_to_padding_ready;
+  assign tb_padded_next = sha256_core_with_final_padding_inst.padding_to_wrapper_next;
+  assign tb_padded_block = sha256_core_with_final_padding_inst.padding_to_wrapper_block;
 
 
   //----------------------------------------------------------------
