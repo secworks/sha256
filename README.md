@@ -118,6 +118,9 @@ then write `0x0000031c` to `CTRL`.
 
 
 ## Streaming interface ##
+
+The streaming interface does not include the final padding functionality.
+The caller must apply final padding to the message before submitting it.
 There is a streaming interface for the core contributed by
 [Olof Kindgren](https://github.com/olofk).
 
@@ -126,6 +129,9 @@ There is a streaming interface for the core contributed by
 
 
 ## AXI4 interface ##
+
+The AXI4 interface does not include the final padding functionality.
+The caller must apply final padding to the message before submitting it.
 
 **NOTE** This interface is currently being developed. Expect bugs as this
 interface is still under development.
